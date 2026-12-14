@@ -1,0 +1,65 @@
+name: ci-cd
+
+# 앱 코드가 main 에 반영되면 실행. Actions 탭에서 수동 실행도 가능
+on:
+  push:
+    branches: [main]
+    paths-ignore:          # 배포 설정·문서만 바뀐 커밋은 빌드하지 않음
+      - "deploy/**"
+      - "argocd/**"
+      - "infra/**"
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # deploy/kustomization.yaml 의 이미지 태그를 커밋하기 위해 필요
+
+concurrency:
+  group: ci-cd-main
+  cancel-in-progress: false
+
+env:
+  ACR_NAME: ${{ vars.ACR_NAME }}       # 8-4 에서 등록
+  IMAGE_REPO: ${{ vars.IMAGE_REPO }}   # 8-4 에서 등록
+
+jobs:
+  build-push-update:
+    runs-on: [self-hosted, azure-vnet]   # 8-3 에서 등록한 내 VNet 의 러너 VM
+    steps:
+      - name: 소스 가져오기
+        uses: actions/checkout@v6
+
+      - name: 이미지 이름과 태그 정하기 (태그 = 커밋 ID 앞 7자리)
+        id: meta
+        run: |
+          echo "tag=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "name=${ACR_NAME}.azurecr.io/${IMAGE_REPO}" >> "$GITHUB_OUTPUT"
+
+      - name: Azure 로그인 (러너 VM 관리 ID) 후 ACR 로그인
+        run: |
+          az login --identity --output none
+          az acr login --name "${ACR_NAME}"
+
+      - name: 이미지 빌드 및 ACR 업로드 (저장소 루트의 Dockerfile 사용)
+        run: |
+          IMAGE="${{ steps.meta.outputs.name }}:${{ steps.meta.outputs.tag }}"
+          docker build -t "${IMAGE}" .
+          docker push "${IMAGE}"
+          echo "### 업로드한 이미지: \`${IMAGE}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 매니페스트 이미지 태그 갱신 (ArgoCD가 이 커밋을 보고 배포)
+        run: |
+          sed -i -E \
+            -e "s|^([[:space:]]*newName:).*|\1 ${{ steps.meta.outputs.name }}|" \
+            -e "s|^([[:space:]]*newTag:).*|\1 \"${{ steps.meta.outputs.tag }}\"|" \
+            deploy/kustomization.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy/kustomization.yaml
+          if git diff --cached --quiet; then
+            echo "변경 없음"
+            exit 0
+          fi
+          git commit -m "deploy: ${{ steps.meta.outputs.tag }}"
+          git pull --rebase origin main
+          git push origin HEAD:main

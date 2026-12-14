@@ -1,0 +1,23 @@
+# argocd/application.yaml
+# ArgoCD가 이 저장소의 deploy/ (kustomize)를 보고 AKS의 petclinic 네임스페이스에 자동으로 배포한다.
+# CI(GitHub Actions)가 deploy/kustomization.yaml 의 이미지 태그를 커밋하면, ArgoCD가 그 커밋을 감지해 새 이미지로 바꾼다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: spring-petclinic
+  namespace: argocd                 # ArgoCD가 설치된 네임스페이스(다르면 바꾼다)
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/SeoSeongMin/spring-petclinic.git   # 공개 저장소 — 읽기 자격 증명 필요 없음
+    targetRevision: main
+    path: deploy
+  destination:
+    server: https://kubernetes.default.svc   # ArgoCD가 설치된 같은 클러스터
+    namespace: petclinic
+  syncPolicy:
+    automated:
+      prune: true                   # Git에서 지운 리소스는 클러스터에서도 지운다
+      selfHeal: true                # 클러스터에서 손으로 바꾼 것은 Git 상태로 되돌린다
+    syncOptions:
+      - CreateNamespace=true        # petclinic 네임스페이스가 없으면 만든다

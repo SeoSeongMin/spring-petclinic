@@ -1,0 +1,17 @@
+# deploy/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: spring-petclinic
+spec:
+  ingressClassName: azure-application-gateway   # AGIC 애드온이 처리하는 Ingress 클래스
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: spring-petclinic
+                port:
+                  number: 80

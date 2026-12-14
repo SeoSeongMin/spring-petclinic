@@ -1,0 +1,90 @@
+# deploy/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spring-petclinic
+  labels:
+    app: spring-petclinic
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: spring-petclinic
+  template:
+    metadata:
+      labels:
+        app: spring-petclinic
+    spec:
+      containers:
+        - name: workload
+          image: spring-petclinic       # kustomization.yaml 이 실제 ACR 경로와 태그로 바꿉니다
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: postgres
+            # demo-db 의 키 5개를 환경 변수로 받습니다 (Secret은 Git에 넣지 않고 kubectl로 생성)
+            - name: POSTGRES_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: demo-db
+                  key: host
+            - name: POSTGRES_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: demo-db
+                  key: port
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: demo-db
+                  key: database
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: demo-db
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: demo-db
+                  key: password
+            # 위 변수로 접속 정보를 조립합니다. $(변수) 는 위에서 먼저 선언한 것만 쓸 수 있습니다
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=require
+            - name: SPRING_DATASOURCE_USERNAME
+              value: $(POSTGRES_USER)
+            - name: SPRING_DATASOURCE_PASSWORD
+              value: $(POSTGRES_PASSWORD)
+            # /livez, /readyz 상태 확인 경로를 앱 포트(8080)에 추가
+            - name: SPRING_APPLICATION_JSON
+              value: |
+                {
+                  "management.endpoint.health.probes.add-additional-paths": true
+                }
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:                 # 기동 대기: 최대 5초 x 36회 = 3분
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 10
+          readinessProbe:               # AGIC는 이 경로로 AppGW 상태 검사(probe)를 만듭니다
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false

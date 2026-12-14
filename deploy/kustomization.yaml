@@ -1,0 +1,17 @@
+# deploy/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: petclinic
+
+resources:
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+
+# deployment.yaml 의 "image: spring-petclinic" 을 아래 값으로 바꿔서 배포합니다.
+# newName, newTag 는 GitHub Actions 가 빌드할 때마다 자동으로 고칩니다. 직접 고치지 마세요.
+images:
+  - name: spring-petclinic
+    newName: seongprdacrshared01ef17.azurecr.io/springpetclinic
+    newTag: "first-build-pending"   # 첫 CI 실행 전에는 이 이미지가 없어 Pod가 이미지 받기 대기 상태가 된다(CI가 커밋 ID로 바꿈)
